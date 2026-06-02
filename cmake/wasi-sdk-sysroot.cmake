@@ -98,6 +98,8 @@ endfunction()
 
 define_compiler_rt(wasm32-wasi)
 define_compiler_rt(wasm32-wasip1-threads)
+define_compiler_rt(wasm64-wasip1)
+define_compiler_rt(wasm64-wasip1-threads)
 
 # In addition to the default installation of `compiler-rt` itself also copy
 # around some headers and make copies of the `wasi` directory as `wasip1` and
@@ -122,6 +124,10 @@ add_custom_target(compiler-rt-post-build
   # Copy the `lib/wasm32-unknown-wasip1-threads` folder to `lib/wasm32-unknown-wasi-threads`
   COMMAND ${CMAKE_COMMAND} -E copy_directory
     ${wasi_resource_dir}/lib/wasm32-unknown-wasip1-threads ${wasi_resource_dir}/lib/wasm32-unknown-wasi-threads
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    ${wasi_resource_dir}/lib/wasm64-unknown-wasip1 ${wasi_resource_dir}/lib/wasm64-unknown-wasi
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    ${wasi_resource_dir}/lib/wasm64-unknown-wasip1-threads ${wasi_resource_dir}/lib/wasm64-unknown-wasi-threads
 
   COMMENT "finalizing compiler-rt installation"
 )
@@ -157,6 +163,16 @@ function(define_wasi_libc_sub target target_suffix lto)
     endif()
   endif()
 
+  if(${target} MATCHES wasm64 AND ${target} MATCHES threads)
+    set(libcompiler_rt_a ${wasi_resource_dir}/lib/wasm64-unknown-wasip1-threads/libclang_rt.builtins.a)
+  elseif(${target} MATCHES wasm64)
+    set(libcompiler_rt_a ${wasi_resource_dir}/lib/wasm64-unknown-wasip1/libclang_rt.builtins.a)
+  elseif(${target} MATCHES threads)
+    set(libcompiler_rt_a ${wasi_resource_dir}/lib/wasm32-unknown-wasip1-threads/libclang_rt.builtins.a)
+  else()
+    set(libcompiler_rt_a ${wasi_resource_dir}/lib/wasm32-unknown-wasi/libclang_rt.builtins.a)
+  endif()
+
   string(TOUPPER ${CMAKE_BUILD_TYPE} CMAKE_BUILD_TYPE_UPPER)
   get_property(directory_cflags DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY COMPILE_OPTIONS)
   list(APPEND directory_cflags -resource-dir ${wasi_resource_dir})
@@ -179,6 +195,7 @@ function(define_wasi_libc_sub target target_suffix lto)
         NM=${CMAKE_NM}
         SYSROOT=${wasi_sysroot}
         EXTRA_CFLAGS=${extra_cflags}
+        BUILTINS_LIB=${libcompiler_rt_a}
         TARGET_TRIPLE=${target}
         ${extra_make_flags}
     INSTALL_COMMAND ""
