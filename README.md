@@ -127,6 +127,131 @@ The built package can be found into `build/dist` directory.
 For releasing a new version of the package on GitHub,
 see [RELEASING.md](RELEASING.md).
 
+## Building the wasm64 WASIp1 threads target
+
+This branch adds experimental support for the `wasm64-wasip1` and
+`wasm64-wasip1-threads` targets. The threads target uses WebAssembly memory64,
+atomics, shared memory, and wasi-threads. The target name is:
+
+```text
+wasm64-wasip1-threads
+```
+
+It is not `wasm64-wasip1-wasi`.
+
+Clone this branch with submodules:
+
+```shell script
+git clone --recursive -b wasm64-wasip1-threads https://github.com/Hellosuna/wasi-sdk.git
+cd wasi-sdk
+```
+
+If any submodule fails because of a transient network error, retry with:
+
+```shell script
+git submodule update --init --recursive
+```
+
+Build and install the toolchain:
+
+```shell script
+cmake -G Ninja -B build/toolchain -S . \
+    -DWASI_SDK_BUILD_TOOLCHAIN=ON \
+    -DCMAKE_INSTALL_PREFIX=$PWD/build/install
+cmake --build build/toolchain --target install
+```
+
+Then build the sysroot. The example below builds the wasm64 WASIp1 targets only:
+
+```shell script
+cmake -G Ninja -B build/sysroot -S . \
+    -DCMAKE_INSTALL_PREFIX=$PWD/build/install \
+    -DCMAKE_TOOLCHAIN_FILE=$PWD/build/install/share/cmake/wasi-sdk.cmake \
+    -DCMAKE_C_COMPILER_WORKS=ON \
+    -DCMAKE_CXX_COMPILER_WORKS=ON \
+    -DWASI_SDK_TARGETS="wasm64-wasip1;wasm64-wasip1-threads"
+cmake --build build/sysroot --target install
+```
+
+After installation, the generated SDK should contain:
+
+```text
+build/install/bin/clang
+build/install/share/wasi-sysroot/include/wasm64-wasip1-threads
+build/install/share/wasi-sysroot/lib/wasm64-wasip1-threads
+build/install/lib/clang/*/lib/wasm64-unknown-wasip1-threads/libclang_rt.builtins.a
+build/install/share/cmake/wasi-sdk-wasm64-pthread.cmake
+```
+
+Compile a simple pthread program:
+
+```shell script
+cat > pthread_wasm64.c <<'EOF'
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+
+static int values[4] = {1, 2, 3, 4};
+static int results[4];
+
+static void *worker(void *arg) {
+    int idx = (int)(uintptr_t)arg;
+    results[idx] = values[idx] * values[idx];
+    return 0;
+}
+
+int main(void) {
+    pthread_t th[4];
+    for (int i = 0; i < 4; ++i) {
+        if (pthread_create(&th[i], 0, worker, (void *)(uintptr_t)i) != 0)
+            return 2;
+    }
+
+    int sum = 0;
+    for (int i = 0; i < 4; ++i) {
+        pthread_join(th[i], 0);
+        sum += results[i];
+    }
+
+    printf("ptr_bits=%zu pthread_sum=%d\n", sizeof(void *) * 8, sum);
+    return sum == 30 && sizeof(void *) == 8 ? 0 : 1;
+}
+EOF
+
+SDK=$PWD/build/install
+$SDK/bin/clang \
+    --target=wasm64-wasip1-threads \
+    --sysroot=$SDK/share/wasi-sysroot \
+    -O2 -pthread \
+    -Wl,--initial-memory=134217728 \
+    -Wl,--max-memory=268435456 \
+    pthread_wasm64.c -o pthread_wasm64.wasm
+```
+
+Run the result with a runtime that enables memory64 and wasi-threads. For WAMR,
+build `iwasm` with at least:
+
+```shell script
+cmake -S product-mini/platforms/linux -B build-wasm64-threads \
+    -DWAMR_BUILD_MEMORY64=1 \
+    -DWAMR_BUILD_SHARED_MEMORY=1 \
+    -DWAMR_BUILD_THREAD_MGR=1 \
+    -DWAMR_BUILD_LIB_WASI_THREADS=1
+cmake --build build-wasm64-threads -j
+```
+
+Then run:
+
+```shell script
+./build-wasm64-threads/iwasm pthread_wasm64.wasm
+```
+
+The expected output is:
+
+```text
+ptr_bits=64 pthread_sum=30
+```
+
 ## Install
 
 A typical installation from the release binaries might look like the following:
